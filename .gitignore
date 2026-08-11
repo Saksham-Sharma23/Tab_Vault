@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.local
+.DS_Store
+
+# Screenshots and the report written by scripts/e2e.mjs.
+.e2e/
+
+# Packaged builds are produced for release and should never be committed.
+*.zip

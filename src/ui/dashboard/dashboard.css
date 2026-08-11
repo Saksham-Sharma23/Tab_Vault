@@ -1,0 +1,429 @@
+.dash {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+/* --- sidebar --- */
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 12px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--accent);
+  padding: 0 4px;
+}
+
+.side-search {
+  position: relative;
+}
+
+.side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-dim);
+  text-align: left;
+  transition: background 0.1s, color 0.1s;
+}
+
+.side-item:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.side-item.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.side-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.side-foot {
+  margin-top: auto;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
+/* --- main --- */
+
+.main {
+  padding: 20px 24px 96px;
+  max-width: 1100px;
+  width: 100%;
+}
+
+.main-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.main-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* --- group cards --- */
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 10px;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+}
+
+.card-collapse {
+  padding: 2px;
+  color: var(--text-faint);
+}
+
+.card-dot {
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.card-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  padding: 2px 4px;
+  border-radius: 5px;
+  min-width: 0;
+  max-width: 340px;
+}
+
+.card-name:hover {
+  background: var(--surface-hover);
+}
+
+.card-locked {
+  color: var(--text-faint);
+  flex: none;
+}
+
+.card-rename {
+  max-width: 340px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 3px 6px;
+}
+
+.card-meta {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Restore is the primary action and stays put; only the secondary tools fade in,
+   so a long list is not a wall of buttons. */
+.card-restore {
+  margin-left: auto;
+  flex: none;
+}
+
+.card-tools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.card:hover .card-tools,
+.card:focus-within .card-tools {
+  opacity: 1;
+}
+
+.card-colors {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 10px 44px;
+}
+
+.swatch {
+  width: 17px;
+  height: 17px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+
+.swatch.is-active {
+  border-color: var(--text);
+}
+
+.card-body {
+  padding: 0 8px 8px;
+}
+
+.card-empty {
+  margin: 0;
+  padding: 6px 8px 10px;
+  font-size: 12px;
+}
+
+.card-selectall {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px 6px;
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.card-selectall input {
+  accent-color: var(--accent);
+  cursor: pointer;
+  margin: 0;
+}
+
+/* --- bulk action bar --- */
+
+.bulkbar {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  font-size: 12.5px;
+  z-index: 50;
+  min-width: 460px;
+}
+
+.bulk-move {
+  width: auto;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+/* --- panels (settings, trash, import) --- */
+
+.panel {
+  max-width: 640px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.panel-h {
+  margin: 24px 0 10px;
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+}
+
+.panel-h-first {
+  margin-top: 0;
+  font-size: 17px;
+  font-weight: 650;
+  text-transform: none;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.panel-h-danger {
+  color: var(--danger);
+}
+
+.panel-sub {
+  margin: 0 0 4px;
+  font-size: 12px;
+  max-width: 60ch;
+}
+
+.field {
+  margin-bottom: 16px;
+}
+
+.field-label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.field-hint {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.5;
+  margin-top: 1px;
+  max-width: 62ch;
+}
+
+.field-control {
+  margin-top: 7px;
+}
+
+.field-control .input,
+.field-control select {
+  max-width: 340px;
+}
+
+.field-control .row .input {
+  max-width: 250px;
+}
+
+.toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 13px;
+  cursor: pointer;
+}
+
+.toggle input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex: none;
+}
+
+/* --- import --- */
+
+.import-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.import-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.import-card h3 {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.import-card p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.import-stat {
+  padding: 8px 0;
+  font-size: 12.5px;
+  border-top: 1px solid var(--border);
+  margin-top: auto;
+}
+
+.import-card .btn {
+  align-self: flex-start;
+}
+
+/* --- trash --- */
+
+.trash-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trash-row .item {
+  flex: 1;
+  min-width: 0;
+}
+
+.trash-days {
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 11px;
+}
+
+@media (max-width: 720px) {
+  .dash {
+    grid-template-columns: 1fr;
+  }
+
+  .side {
+    position: static;
+    height: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .main {
+    padding: 16px 12px 96px;
+  }
+
+  .bulkbar {
+    min-width: 0;
+    width: calc(100vw - 24px);
+    flex-wrap: wrap;
+  }
+}

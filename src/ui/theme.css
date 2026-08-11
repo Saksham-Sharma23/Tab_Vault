@@ -1,0 +1,292 @@
+/*
+ * Design tokens.
+ *
+ * Light is defined on bare :root so it is always the complete baseline; dark only
+ * redefines colour tokens, once for the system preference and once for an explicit
+ * choice, so the in-app theme switch can win in both directions.
+ */
+:root {
+  --bg: #f6f7fb;
+  --surface: #ffffff;
+  --surface-2: #f2f3f8;
+  --surface-hover: #eceef6;
+  --border: #e2e5ee;
+  --border-strong: #cdd2e1;
+
+  --text: #1a1d29;
+  --text-dim: #5a6076;
+  --text-faint: #8b91a6;
+
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef0fe;
+  --accent-text: #ffffff;
+
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --warn: #d97706;
+  --ok: #059669;
+
+  --radius: 10px;
+  --radius-sm: 7px;
+  --radius-lg: 14px;
+
+  --shadow-sm: 0 1px 2px rgb(16 20 40 / 0.06), 0 1px 3px rgb(16 20 40 / 0.04);
+  --shadow: 0 4px 12px rgb(16 20 40 / 0.08), 0 1px 3px rgb(16 20 40 / 0.06);
+  --shadow-lg: 0 12px 32px rgb(16 20 40 / 0.16);
+
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  /* Chrome's tab-group palette, so a restored group looks like it did in the strip. */
+  --g-grey: #9aa0ac;
+  --g-blue: #3b82f6;
+  --g-red: #ef4444;
+  --g-yellow: #eab308;
+  --g-green: #22c55e;
+  --g-pink: #ec4899;
+  --g-purple: #a855f7;
+  --g-cyan: #06b6d4;
+  --g-orange: #f97316;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #14161d;
+    --surface: #1c1f28;
+    --surface-2: #232733;
+    --surface-hover: #2a2f3d;
+    --border: #2c313d;
+    --border-strong: #3d4353;
+
+    --text: #e8eaf2;
+    --text-dim: #a2a9bd;
+    --text-faint: #767d92;
+
+    --accent: #7c74f0;
+    --accent-hover: #8f88f5;
+    --accent-soft: #262a45;
+
+    --danger: #f87171;
+    --danger-soft: #2a1d1f;
+    --warn: #fbbf24;
+    --ok: #34d399;
+
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow: 0 4px 12px rgb(0 0 0 / 0.35);
+    --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.5);
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #14161d;
+  --surface: #1c1f28;
+  --surface-2: #232733;
+  --surface-hover: #2a2f3d;
+  --border: #2c313d;
+  --border-strong: #3d4353;
+
+  --text: #e8eaf2;
+  --text-dim: #a2a9bd;
+  --text-faint: #767d92;
+
+  --accent: #7c74f0;
+  --accent-hover: #8f88f5;
+  --accent-soft: #262a45;
+
+  --danger: #f87171;
+  --danger-soft: #2a1d1f;
+  --warn: #fbbf24;
+  --ok: #34d399;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow: 0 4px 12px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* --- shared primitives --------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.btn-ghost {
+  background: none;
+  border-color: transparent;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: transparent;
+}
+
+.btn-danger {
+  color: var(--danger);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+.btn-sm {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.input {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--g-grey);
+}
+
+.dot-grey { background: var(--g-grey); }
+.dot-blue { background: var(--g-blue); }
+.dot-red { background: var(--g-red); }
+.dot-yellow { background: var(--g-yellow); }
+.dot-green { background: var(--g-green); }
+.dot-pink { background: var(--g-pink); }
+.dot-purple { background: var(--g-purple); }
+.dot-cyan { background: var(--g-cyan); }
+.dot-orange { background: var(--g-orange); }
+
+.favicon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 3px;
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.muted {
+  color: var(--text-dim);
+}
+
+.faint {
+  color: var(--text-faint);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Scrollbars that do not shout in either theme. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-faint);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}

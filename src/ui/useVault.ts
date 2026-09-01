@@ -1,10 +1,58 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { readVault, saveSettings, type VaultSnapshot } from '@/storage/repo';
-import { defaultIndex, type Item, type Settings } from '@/storage/schema';
+import { readIndex, readVault, saveSettings, type VaultSnapshot } from '@/storage/repo';
+import { defaultIndex, type Item, type Settings, type VaultIndex } from '@/storage/schema';
 import { buildDocs, type SearchDoc } from '@/search/query';
+import { readOpenGroups, type OpenGroup } from '@/ingest/tabGroups';
 import { writeThemeMirror } from './theme';
 
 const EMPTY: VaultSnapshot = { index: defaultIndex(), itemsByGroup: new Map() };
+
+/**
+ * Loads the index only — groups, their counts, and settings.
+ *
+ * The popup needs nothing else: it lists group names and counts, and the counts are already
+ * denormalised onto the index. Using the full `useVault` there meant deserializing every
+ * shard in the vault every time the toolbar icon was clicked, which at a few thousand links
+ * is real work for a panel that shows three rows.
+ */
+export function useVaultIndex() {
+  const [index, setIndex] = useState<VaultIndex>(defaultIndex());
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    let pending: ReturnType<typeof setTimeout> | undefined;
+
+    const load = () =>
+      void readIndex().then((next) => {
+        if (!active) return;
+        setIndex(next);
+        setLoading(false);
+      });
+
+    load();
+
+    const onChange = (_changes: unknown, area: string) => {
+      if (area !== 'local') return;
+      clearTimeout(pending);
+      pending = setTimeout(load, 40);
+    };
+
+    chrome.storage.onChanged.addListener(onChange);
+    return () => {
+      active = false;
+      clearTimeout(pending);
+      chrome.storage.onChanged.removeListener(onChange);
+    };
+  }, []);
+
+  const totalItems = useMemo(
+    () => index.groups.reduce((sum, group) => sum + group.count, 0),
+    [index],
+  );
+
+  return { groups: index.groups, settings: index.settings, totalItems, loading };
+}
 
 /**
  * Loads the vault and stays subscribed to storage changes.
@@ -112,6 +160,63 @@ export function useOpenTabCount(): number | null {
   }, []);
 
   return count;
+}
+
+/**
+ * The Chrome tab groups open right now.
+ *
+ * Separate from the vault: these are live browser state, not saved data, so they are read
+ * from the tabGroups API and refreshed on its events rather than from storage. Tab events
+ * are watched too, because the tab count in a group changes without the group itself
+ * firing an update.
+ */
+export function useNativeGroups(): OpenGroup[] {
+  const [groups, setGroups] = useState<OpenGroup[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    let pending: ReturnType<typeof setTimeout> | undefined;
+
+    const read = () => {
+      clearTimeout(pending);
+      // Dragging a tab into a group fires several events in a row; settle first.
+      pending = setTimeout(() => {
+        void readOpenGroups().then((next) => {
+          if (active) setGroups(next);
+        });
+      }, 60);
+    };
+
+    read();
+
+    const tabGroupEvents = [
+      chrome.tabGroups.onCreated,
+      chrome.tabGroups.onUpdated,
+      chrome.tabGroups.onMoved,
+      chrome.tabGroups.onRemoved,
+    ];
+    const tabEvents = [
+      chrome.tabs.onCreated,
+      chrome.tabs.onRemoved,
+      chrome.tabs.onUpdated,
+      chrome.tabs.onAttached,
+      chrome.tabs.onDetached,
+    ];
+
+    for (const event of [...tabGroupEvents, ...tabEvents]) {
+      event.addListener(read as never);
+    }
+
+    return () => {
+      active = false;
+      clearTimeout(pending);
+      for (const event of [...tabGroupEvents, ...tabEvents]) {
+        event.removeListener(read as never);
+      }
+    };
+  }, []);
+
+  return groups;
 }
 
 export function faviconUrl(pageUrl: string, size = 32): string {

@@ -87,6 +87,7 @@ describe('groupDraftsByWindow', () => {
       title: `Tab ${tabId}`,
       pinned: false,
       active: false,
+      index: 0,
       nativeGroupId: -1,
     };
   }

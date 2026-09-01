@@ -12,6 +12,7 @@ function draft(over: Partial<TabDraft> = {}): TabDraft {
     pinned: false,
     active: false,
     nativeGroupId: -1,
+    index: 0,
     ...over,
   };
 }

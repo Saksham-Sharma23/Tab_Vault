@@ -54,7 +54,9 @@ export async function planImport(drafts: DraftGroup[]): Promise<{
     const split = splitAgainst(draft.items, known);
     duplicates += split.duplicates.length;
     for (const item of split.fresh) known.add(normalizeUrl(item.url));
-    if (split.fresh.length > 0) groups.push({ name: draft.name, items: split.fresh });
+    if (split.fresh.length > 0) {
+      groups.push({ name: draft.name, items: split.fresh, ...(draft.color && { color: draft.color }) });
+    }
   }
 
   return {
@@ -90,7 +92,12 @@ export async function commitImport(
     if (existing) {
       await appendItems(existing.id, draft.items);
     } else {
-      await createGroup({ name: draft.name, kind }, draft.items);
+      // Tab-group imports carry the colour Chrome showed in the strip; other sources
+      // have none and fall back to the default.
+      await createGroup(
+        { name: draft.name, kind, ...(draft.color && { color: draft.color }) },
+        draft.items,
+      );
     }
     items += draft.items.length;
   }

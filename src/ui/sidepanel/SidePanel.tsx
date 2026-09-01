@@ -6,6 +6,7 @@ import { newId, type Item } from '@/storage/schema';
 import { normalizeUrl } from '@/tabs/dedupe';
 import { EmptyState, Toast } from '../components/common';
 import { ItemRow } from '../components/ItemRow';
+import { NativeGroups } from '../components/NativeGroups';
 import { IconChevron, IconLayers, IconRestore, IconSave, IconSearch } from '../icons';
 import { plural, useThemeSync, useVault } from '../useVault';
 
@@ -121,6 +122,10 @@ export function SidePanel() {
       </div>
 
       <div className="sp-body">
+        {!query.trim() && (
+          <NativeGroups saveAction={settings.defaultSaveAction} onResult={setToast} limit={8} />
+        )}
+
         {query.trim() ? (
           hits.length === 0 ? (
             <EmptyState title="No matches">Try fewer words.</EmptyState>

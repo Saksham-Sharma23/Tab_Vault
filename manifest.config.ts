@@ -21,6 +21,8 @@ export default defineManifest({
   //   contextMenus     — "Save this tab / link to Tab Vault"
   //   favicon          — renders icons via chrome://<id>/_favicon/, so imported
   //                      bookmarks get icons and no favicon URL is ever stored
+  //   alarms           — the trash TTL has to be swept on a timer; onStartup alone never
+  //                      fires for anyone who leaves Chrome running for weeks
   permissions: [
     'tabs',
     'tabGroups',
@@ -30,6 +32,7 @@ export default defineManifest({
     'sidePanel',
     'contextMenus',
     'favicon',
+    'alarms',
   ],
 
   icons: {
@@ -87,7 +90,10 @@ export default defineManifest({
     {
       // `_favicon/*` is what makes chrome://<id>/_favicon/?pageUrl=... resolvable
       // from our own pages.
-      resources: ['src/ui/dashboard/index.html', '_favicon/*'],
+      //
+      // `parked/index.html` is the page a restored tab sits on until it is opened. It has to
+      // be web-accessible because restored tabs navigate to it directly.
+      resources: ['src/ui/dashboard/index.html', 'src/ui/parked/index.html', '_favicon/*'],
       matches: ['<all_urls>'],
     },
   ],

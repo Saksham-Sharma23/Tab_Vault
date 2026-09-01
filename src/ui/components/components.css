@@ -108,6 +108,52 @@
   color: var(--danger);
 }
 
+/* --- live Chrome tab groups (popup + side panel) --- */
+
+.native {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.native-h {
+  margin: 0 0 4px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.native-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: var(--radius-sm);
+}
+
+.native-row:hover {
+  background: var(--surface-hover);
+}
+
+.native-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.native-count {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.native-more {
+  margin: 2px 0 0 4px;
+  font-size: 10.5px;
+}
+
 /* --- empty states --- */
 
 .empty {
@@ -199,4 +245,15 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/*
+ * The scroll container for a virtualized group. The max height is what gives the windowing
+ * in useVirtualList a viewport to measure; without it the list would grow unbounded and
+ * every row would be "on screen".
+ */
+.card-rows {
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }

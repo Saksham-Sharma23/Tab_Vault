@@ -3,6 +3,7 @@ import { GROUP_COLORS, type GroupColor, type GroupMeta, type Item } from '@/stor
 import { ItemRow } from '../components/ItemRow';
 import { IconChevron, IconLock, IconRestore, IconTrash } from '../icons';
 import { plural, timeAgo } from '../useVault';
+import { useVirtualList } from '../useVirtualList';
 
 interface Props {
   group: GroupMeta;
@@ -38,6 +39,9 @@ export function GroupCard({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(group.name);
   const [pickingColor, setPickingColor] = useState(false);
+
+  // Must match --item-h in components.css; the windowing arithmetic depends on it.
+  const rows = useVirtualList({ count: items.length, rowHeight: 44 });
 
   const selectedHere = items.filter((item) => selected.has(item.id)).length;
   const allSelected = items.length > 0 && selectedHere === items.length;
@@ -190,16 +194,24 @@ export function GroupCard({
                 {selectedHere > 0 ? `${selectedHere} selected` : 'Select all'}
               </label>
 
-              {items.map((item) => (
-                <ItemRow
-                  key={item.id}
-                  item={item}
-                  selected={selected.has(item.id)}
-                  onSelect={() => onToggleItem(group.id, item.id)}
-                  onOpen={(it) => onOpenItem(group.id, it)}
-                  onDelete={(id) => onDeleteItem(group.id, id)}
-                />
-              ))}
+              {/*
+                Only the rows on screen are rendered. A group with a thousand links used to
+                mount a thousand rows and a thousand favicon slots at once.
+              */}
+              <div className="card-rows" ref={rows.ref}>
+                {rows.window.padTop > 0 && <div style={{ height: rows.window.padTop }} />}
+                {items.slice(rows.window.start, rows.window.end).map((item) => (
+                  <ItemRow
+                    key={item.id}
+                    item={item}
+                    selected={selected.has(item.id)}
+                    onSelect={() => onToggleItem(group.id, item.id)}
+                    onOpen={(it) => onOpenItem(group.id, it)}
+                    onDelete={(id) => onDeleteItem(group.id, id)}
+                  />
+                ))}
+                {rows.window.padBottom > 0 && <div style={{ height: rows.window.padBottom }} />}
+              </div>
             </>
           )}
         </div>

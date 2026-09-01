@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { isError, sendMessage } from '@/background/messages';
 import type { CaptureResult } from '@/background/capture';
-import type { CaptureScope } from '@/tabs/collect';
 import type { SaveAction } from '@/storage/schema';
+import { NativeGroups } from '../components/NativeGroups';
 import { SaveActionPicker } from '../components/SaveActionPicker';
 import { IconExternal, IconLayers, IconPanel, IconRestore, IconSave, IconSearch } from '../icons';
-import { plural, useOpenTabCount, useThemeSync, useVault } from '../useVault';
+import { plural, useOpenTabCount, useThemeSync, useVaultIndex } from '../useVault';
 
 export function Popup() {
-  const { groups, settings, totalItems, loading } = useVault();
+  // Index only: the popup lists group names and counts, and never needs a shard.
+  const { groups, settings, totalItems, loading } = useVaultIndex();
   const openTabs = useOpenTabCount();
   useThemeSync(settings.theme, loading);
 
@@ -20,11 +21,16 @@ export function Popup() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CaptureResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  /** The scopes reachable from the popup all take no extra argument. */
+  type SimpleScope = 'window' | 'all-windows' | 'current-tab' | 'highlighted';
 
   const run = useCallback(
-    async (scope: CaptureScope) => {
+    async (scope: SimpleScope) => {
       setBusy(true);
       setError(null);
+      setNotice(null);
       try {
         const response = await sendMessage({ type: 'capture', request: { scope, action: chosen } });
         if (isError(response)) {
@@ -45,7 +51,14 @@ export function Popup() {
     if (!result) return;
     setBusy(true);
     try {
-      await sendMessage({ type: 'undo-capture', result });
+      const response = await sendMessage({ type: 'undo-capture', result });
+      // Anything that could not be reopened is named, not swallowed — the link is still in
+      // the vault, but the user needs to know the tab did not come back.
+      if (response.type === 'undone' && response.reopenFailed.length > 0) {
+        setError(
+          `${plural(response.reopenFailed.length, 'tab')} could not be reopened. They are still saved in the vault.`,
+        );
+      }
       setResult(null);
     } finally {
       setBusy(false);
@@ -129,6 +142,24 @@ export function Popup() {
 
           {error && <p className="pop-error">{error}</p>}
 
+          {/* Groups you already made in the tab strip, one click from the vault. */}
+          <NativeGroups
+            saveAction={chosen}
+            onResult={(message, danger) => {
+              // Only one of the two is ever current; leaving the other up would show a stale
+              // success line beside a fresh failure.
+              if (danger) {
+                setError(message);
+                setNotice(null);
+              } else {
+                setNotice(message);
+                setError(null);
+              }
+            }}
+          />
+
+          {notice && <p className="pop-notice">{notice}</p>}
+
           {recent.length > 0 && (
             <section className="pop-recent">
               <h2 className="pop-h2 faint">Recent groups</h2>
@@ -155,6 +186,16 @@ export function Popup() {
                         type: 'restore-group',
                         groupId: group.id,
                         newWindow: false,
+                      }).then((response) => {
+                        if (isError(response)) setError(response.error);
+                        else if (response.type === 'restored') {
+                          const { opened, failed } = response.report;
+                          setNotice(
+                            failed.length > 0
+                              ? `Reopened ${opened}; ${failed.length} could not be opened`
+                              : `Reopened ${plural(opened, 'tab')}`,
+                          );
+                        }
                       })
                     }
                   >
@@ -227,6 +268,17 @@ function CaptureSummary({
       </div>
 
       {detail.length > 0 && <p className="pop-detail muted">{detail.join(' · ')}</p>}
+
+      {/*
+        Tabs left open because their link could not be confirmed on disk. Never silent: the
+        whole promise of the tool is that a closed tab is a saved tab, so the exception has
+        to be visible.
+      */}
+      {result.keptOpen > 0 && (
+        <p className="pop-detail pop-kept">
+          {plural(result.keptOpen, 'tab')} left open — their links could not be confirmed saved.
+        </p>
+      )}
 
       <div className="row">
         <button type="button" className="btn" disabled={busy} onClick={onUndo}>

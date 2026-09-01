@@ -1,13 +1,21 @@
-import type { GroupColor, Item, SaveAction, Settings } from '@/storage/schema';
+import type { SaveAction } from '@/storage/schema';
 import type { TabDraft } from './collect';
+
+/**
+ * What happens to real tabs once a capture has been written and verified.
+ *
+ * Restoring lives in `./restore.ts`, not here. It was moved out when the discard-before-
+ * commit bug was fixed, because "close these tabs" and "bring these tabs back" have opposite
+ * failure modes and deserve to be read separately.
+ */
 
 export interface ActionOutcome {
   action: SaveAction;
   closed: number;
   suspended: number;
   /**
-   * Tabs Chrome would not discard. Reported rather than swallowed so the popup can
-   * say "40 suspended, 1 left active" instead of quietly under-delivering.
+   * Tabs Chrome would not discard. Reported rather than swallowed so the popup can say
+   * "40 suspended, 1 left active" instead of quietly under-delivering.
    */
   skipped: number;
 }
@@ -15,8 +23,8 @@ export interface ActionOutcome {
 /**
  * Groups tab ids by window and works out which windows would be emptied.
  *
- * Closing every tab in a window closes the window itself, losing its size and
- * position. Pure so the arithmetic is testable without a browser.
+ * Closing every tab in a window closes the window itself, losing its size and position. Pure
+ * so the arithmetic is testable without a browser.
  */
 export function planClose(
   drafts: TabDraft[],
@@ -52,52 +60,80 @@ async function openTabIdsByWindow(): Promise<Map<number, number[]>> {
   return byWindow;
 }
 
+/**
+ * Closes the given tabs, keeping any window they would empty alive.
+ *
+ * The open-tab snapshot is taken immediately before the removal, not earlier: a tab closing
+ * in between would make a window look survivable when it is not, and the window would be
+ * destroyed along with its position.
+ */
 async function closeDrafts(drafts: TabDraft[]): Promise<number> {
   if (drafts.length === 0) return 0;
 
-  const { tabIds, windowsToKeepAlive } = planClose(drafts, await openTabIdsByWindow());
+  const { windowsToKeepAlive } = planClose(drafts, await openTabIdsByWindow());
 
-  // Give any window we would otherwise empty a replacement tab first, so the window
-  // keeps its position and the popup that triggered this does not die with it.
-  await Promise.all(
-    windowsToKeepAlive.map(async (windowId) => {
-      try {
-        await chrome.tabs.create({ windowId, active: true });
-      } catch {
-        // If the window is already gone there is nothing to preserve.
-      }
-    }),
+  // Give any window we would otherwise empty a replacement tab first, so the window keeps
+  // its position.
+  //
+  // `active: false` matters more than it looks: a focus change closes the extension popup,
+  // and the popup is where the capture summary and its Undo button live. Creating this tab
+  // active meant the user lost their undo at exactly the moment they most needed it.
+  const created = await Promise.allSettled(
+    windowsToKeepAlive.map((windowId) => chrome.tabs.create({ windowId, active: false })),
   );
 
-  await chrome.tabs.remove(tabIds);
-  return tabIds.length;
+  // Only close tabs in windows we successfully kept alive. If the replacement tab could not
+  // be created, leaving one real tab open is better than destroying the window.
+  const rescued = new Set<number>();
+  created.forEach((result, i) => {
+    if (result.status === 'fulfilled') rescued.add(windowsToKeepAlive[i]!);
+  });
+
+  const doomed = new Set(windowsToKeepAlive.filter((id) => !rescued.has(id)));
+  const closable = doomed.size === 0 ? drafts : keepOnePerWindow(drafts, doomed);
+
+  const ids = closable.map((d) => d.tabId);
+  if (ids.length === 0) return 0;
+  await chrome.tabs.remove(ids);
+  return ids.length;
+}
+
+/** Leaves a single tab open in each named window, so the window survives. */
+function keepOnePerWindow(drafts: TabDraft[], windowIds: Set<number>): TabDraft[] {
+  const kept = new Set<number>();
+  return drafts.filter((draft) => {
+    if (!windowIds.has(draft.windowId)) return true;
+    if (kept.has(draft.windowId)) return true;
+    kept.add(draft.windowId);
+    return false;
+  });
 }
 
 /**
  * Discards tabs, freeing their memory while leaving them in the tab strip.
  *
- * Chrome refuses to discard the active tab of a window, so those are skipped up front
- * and counted. Each discard is attempted independently: one refusal should not cost
- * the user the other thirty-nine.
+ * Chrome refuses to discard the active tab of a window, so those are skipped up front and
+ * counted. Each discard is attempted independently: one refusal should not cost the user the
+ * other thirty-nine.
+ *
+ * Unlike the restore path, these tabs are already loaded and committed, so discarding them
+ * is safe — there is a navigation entry to come back to.
  */
 async function suspendDrafts(drafts: TabDraft[]): Promise<{ suspended: number; skipped: number }> {
   let suspended = 0;
   let skipped = 0;
 
-  await Promise.all(
+  const results = await Promise.allSettled(
     drafts.map(async (draft) => {
-      if (draft.active) {
-        skipped += 1;
-        return;
-      }
-      try {
-        await chrome.tabs.discard(draft.tabId);
-        suspended += 1;
-      } catch {
-        skipped += 1;
-      }
+      if (draft.active) throw new Error('active');
+      await chrome.tabs.discard(draft.tabId);
     }),
   );
+
+  for (const result of results) {
+    if (result.status === 'fulfilled') suspended += 1;
+    else skipped += 1;
+  }
 
   return { suspended, skipped };
 }
@@ -118,98 +154,5 @@ export async function applySaveAction(
   }
 }
 
-export interface RestoreOptions {
-  /** Open into a brand new window instead of the current one. */
-  newWindow?: boolean;
-  /** Recreate the saved group as a native Chrome tab group. */
-  asGroup?: { title: string; color: GroupColor } | null;
-  /** Open tabs discarded so a big session costs almost no memory until clicked. */
-  lazy: boolean;
-}
-
-/**
- * Reopens saved links.
- *
- * The ordering matters. Tabs are created, then grouped, and only then discarded:
- * chrome.tabs.discard may hand back a different tab id, so grouping has to happen
- * while the ids from create are still valid.
- */
-export async function restoreItems(items: Item[], options: RestoreOptions): Promise<number> {
-  if (items.length === 0) return 0;
-
-  let windowId: number | undefined;
-  if (options.newWindow) {
-    const created = await chrome.windows.create({ url: items[0]!.url, focused: true });
-    windowId = created?.id;
-    items = items.slice(1);
-  }
-
-  const tabIds: number[] = [];
-  for (const [i, item] of items.entries()) {
-    try {
-      const tab = await chrome.tabs.create({
-        url: item.url,
-        // Only the very first tab of a plain restore takes focus; the rest load quietly.
-        active: !options.lazy && i === 0 && !options.newWindow,
-        ...(windowId !== undefined && { windowId }),
-      });
-      if (tab.id !== undefined) tabIds.push(tab.id);
-    } catch {
-      // A malformed stored URL should not abort the rest of the restore.
-    }
-  }
-
-  if (options.asGroup && tabIds.length > 0) {
-    try {
-      const groupId = await chrome.tabs.group({
-        tabIds,
-        ...(windowId !== undefined && { createProperties: { windowId } }),
-      });
-      await chrome.tabGroups.update(groupId, {
-        title: options.asGroup.title,
-        color: options.asGroup.color,
-      });
-    } catch {
-      // Grouping is a nicety; the links are already open, which is the point.
-    }
-  }
-
-  if (options.lazy) {
-    // Discard last, once grouping no longer depends on these ids. Without this a
-    // 40-tab restore recreates the exact memory spike this extension exists to avoid.
-    await Promise.all(
-      tabIds.map(async (tabId) => {
-        try {
-          await chrome.tabs.discard(tabId);
-        } catch {
-          // Active or already-discarded tabs simply stay as they are.
-        }
-      }),
-    );
-  }
-
-  return tabIds.length + (options.newWindow ? 1 : 0);
-}
-
-export function restoreOptionsFor(
-  settings: Settings,
-  group: { name: string; color: GroupColor },
-  newWindow: boolean,
-): RestoreOptions {
-  return {
-    newWindow,
-    lazy: settings.restoreLazily,
-    asGroup: settings.restoreAsNativeGroup ? { title: group.name, color: group.color } : null,
-  };
-}
-
-/** Reopens the tabs an undone capture had closed, at their original URLs. */
-export async function reopenUrls(urls: string[]): Promise<void> {
-  for (const url of urls) {
-    try {
-      await chrome.tabs.create({ url, active: false });
-    } catch {
-      // Nothing useful to do per-URL; the link is still safe in the vault.
-    }
-  }
-}
+export { restoreItems, restoreOptionsFor, restoreUrls } from './restore';
+export type { RestoreOptions, RestoreReport, RestoreFailure } from './restore';

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      The title is replaced from the query string before paint, so the tab strip shows the
+      real page title rather than "Tab Vault" for every parked tab.
+    -->
+    <title>Loading…</title>
+    <link rel="stylesheet" href="./parked.css" />
+  </head>
+  <body>
+    <main class="parked" id="parked" hidden>
+      <img class="parked-icon" id="parked-icon" alt="" width="32" height="32" />
+      <h1 class="parked-title" id="parked-title"></h1>
+      <p class="parked-host" id="parked-host"></p>
+      <button type="button" class="parked-go" id="parked-go">Load this page</button>
+      <p class="parked-hint">
+        Parked by Tab Vault to save memory. It loads when you open it.
+      </p>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,4 +1,4 @@
-import { newId, type Item } from '@/storage/schema';
+import { newId, type GroupColor, type Item } from '@/storage/schema';
 import { isInternalUrl } from '@/tabs/dedupe';
 
 /** Structural subset of chrome.bookmarks.BookmarkTreeNode, so tests need no browser. */
@@ -12,6 +12,8 @@ export interface BookmarkNode {
 export interface DraftGroup {
   name: string;
   items: Item[];
+  /** Carried through by importers that have a colour to preserve, such as tab groups. */
+  color?: GroupColor;
 }
 
 /** Chrome's unnamed root containers; their titles come from the browser locale. */

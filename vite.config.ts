@@ -19,6 +19,8 @@ export default defineConfig({
         // action/options manifest key, so CRXJS needs it declared to emit it.
         dashboard: 'src/ui/dashboard/index.html',
         sidepanel: 'src/ui/sidepanel/index.html',
+        // Restored tabs navigate here directly, so it must be emitted as its own entry.
+        parked: 'src/ui/parked/index.html',
       },
     },
   },

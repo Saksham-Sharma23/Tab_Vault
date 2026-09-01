@@ -12,6 +12,10 @@ export interface TabDraft {
   active: boolean;
   /** Native tab-group id, or -1 when the tab is ungrouped. */
   nativeGroupId: number;
+  /** Position within its window, so a restore can rebuild the arrangement. */
+  index: number;
+  /** Chrome's own favicon URL for the tab, when it has one. */
+  favIconUrl?: string;
 }
 
 export interface NativeGroupInfo {
@@ -19,7 +23,20 @@ export interface NativeGroupInfo {
   color: GroupColor;
 }
 
-export type CaptureScope = 'window' | 'all-windows' | 'current-tab' | 'highlighted';
+export type CaptureScope =
+  | 'window'
+  | 'all-windows'
+  | 'current-tab'
+  | 'highlighted'
+  /** Every tab in one native Chrome tab group. Needs `nativeGroupId`. */
+  | 'group'
+  /** An explicit set of tabs, as handed over by the tab-strip context menu. */
+  | 'tabs';
+
+export interface CollectOptions {
+  nativeGroupId?: number;
+  tabIds?: number[];
+}
 
 function toDraft(tab: chrome.tabs.Tab): TabDraft | null {
   if (tab.id === undefined || tab.windowId === undefined || !tab.url) return null;
@@ -33,21 +50,72 @@ function toDraft(tab: chrome.tabs.Tab): TabDraft | null {
     pinned: tab.pinned === true,
     active: tab.active === true,
     nativeGroupId: tab.groupId ?? -1,
+    index: typeof tab.index === 'number' ? tab.index : 0,
+    ...(tab.favIconUrl && { favIconUrl: tab.favIconUrl }),
   };
 }
 
-export async function collectTabs(scope: CaptureScope): Promise<TabDraft[]> {
-  const query: chrome.tabs.QueryInfo =
-    scope === 'all-windows'
-      ? {}
-      : scope === 'current-tab'
-        ? { active: true, currentWindow: true }
-        : scope === 'highlighted'
-          ? { highlighted: true, currentWindow: true }
-          : { currentWindow: true };
+/**
+ * Raised when a scope arrives without the argument it requires.
+ *
+ * This is deliberately a hard failure. `scope: 'group'` used to fall back to
+ * `TAB_GROUP_ID_NONE` when `nativeGroupId` was missing — and since that constant is -1,
+ * which Chrome reads as "not in any group", the query then matched EVERY UNGROUPED TAB IN
+ * EVERY WINDOW. Paired with `action: 'close'`, a single malformed request would close the
+ * user's entire browser. A missing group id must never mean "everything".
+ */
+export class InvalidScopeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidScopeError';
+  }
+}
 
-  const tabs = await chrome.tabs.query(query);
-  return tabs.map(toDraft).filter((draft): draft is TabDraft => draft !== null);
+function queryFor(scope: CaptureScope, options: CollectOptions): chrome.tabs.QueryInfo {
+  switch (scope) {
+    case 'all-windows':
+      return {};
+    case 'current-tab':
+      return { active: true, currentWindow: true };
+    case 'highlighted':
+      return { highlighted: true, currentWindow: true };
+    case 'group': {
+      const groupId = options.nativeGroupId;
+      if (groupId === undefined || !Number.isInteger(groupId) || groupId < 0) {
+        throw new InvalidScopeError('No tab group was specified.');
+      }
+      // Chrome scopes group ids per profile, not per window, so this needs no windowId.
+      return { groupId };
+    }
+    case 'tabs':
+      if (!options.tabIds || options.tabIds.length === 0) {
+        throw new InvalidScopeError('No tabs were specified.');
+      }
+      // No query filters by id, so this pulls everything and narrows below.
+      return {};
+    case 'window':
+      return { currentWindow: true };
+  }
+}
+
+export async function collectTabs(
+  scope: CaptureScope,
+  options: CollectOptions = {},
+): Promise<TabDraft[]> {
+  const tabs = await chrome.tabs.query(queryFor(scope, options));
+  const drafts = tabs.map(toDraft).filter((draft): draft is TabDraft => draft !== null);
+
+  if (scope === 'tabs') {
+    const wanted = new Set(options.tabIds ?? []);
+    // Preserve the caller's order: the context menu hands tabs over left-to-right,
+    // and a saved group should read the way the tab strip did.
+    const byId = new Map(drafts.map((draft) => [draft.tabId, draft]));
+    return (options.tabIds ?? [])
+      .map((id) => byId.get(id))
+      .filter((draft): draft is TabDraft => draft !== undefined && wanted.has(draft.tabId));
+  }
+
+  return drafts;
 }
 
 /**
@@ -65,7 +133,20 @@ export function filterDrafts(drafts: TabDraft[], settings: Settings): TabDraft[]
   });
 }
 
+/**
+ * Turns captured tabs into stored items.
+ *
+ * `windowRef` is a per-capture label rather than the raw Chrome window id: window ids are
+ * reused across sessions, so storing one would make a restore months later claim a
+ * relationship to whatever window happens to hold that id now. What matters is only which
+ * saved tabs shared a window with each other.
+ */
 export function draftsToItems(drafts: TabDraft[], now = Date.now()): Item[] {
+  const windowRefs = new Map<number, string>();
+  for (const draft of drafts) {
+    if (!windowRefs.has(draft.windowId)) windowRefs.set(draft.windowId, `w${windowRefs.size + 1}`);
+  }
+
   return drafts.map((draft) => ({
     id: newId(),
     url: draft.url,
@@ -73,6 +154,10 @@ export function draftsToItems(drafts: TabDraft[], now = Date.now()): Item[] {
     addedAt: now,
     tags: [],
     source: 'tab' as const,
+    // Only recorded when the capture spans more than one window; a single-window save has
+    // nothing to rebuild.
+    ...(windowRefs.size > 1 && { windowRef: windowRefs.get(draft.windowId)! }),
+    tabIndex: draft.index,
   }));
 }
 

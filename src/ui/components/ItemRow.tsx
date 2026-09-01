@@ -41,6 +41,10 @@ export function ItemRow({
         className="favicon"
         src={faviconUrl(item.url)}
         alt=""
+        // Thousands of rows means thousands of icon slots; let the browser skip the ones
+        // that are not on screen.
+        loading="lazy"
+        decoding="async"
         // A missing icon should leave a gap, not a broken-image glyph.
         onError={(e) => {
           e.currentTarget.style.visibility = 'hidden';

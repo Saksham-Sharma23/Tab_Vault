@@ -1,6 +1,6 @@
 import {
-  clearAll,
   createGroup,
+  hardDeleteGroup,
   readVault,
   type VaultSnapshot,
 } from './repo';
@@ -132,22 +132,25 @@ export async function importExport(
     items: group.items,
   }));
 
-  if (mode === 'replace') await clearAll();
-
   if (mode === 'merge') {
     const { groups, preview } = await planImport(drafts);
     const result = await commitImport(groups);
     return { ...result, duplicates: preview.duplicates };
   }
 
-  // 'append' and 'replace' both write everything verbatim; after a wipe there is
-  // nothing to deduplicate against anyway.
-  //
-  // createGroup puts each new group at the top, so walking the file backwards leaves
-  // the vault reading in the export's original order.
+  // 'replace' used to call clearAll() FIRST. If anything below then failed, the user was
+  // left with a wiped vault and a partial import — destructive-before-write, the exact
+  // inverse of the rule capture follows. The old groups are noted now and removed only
+  // once the replacements are on disk.
+  const doomed =
+    mode === 'replace' ? (await readVault()).index.groups.map((group) => group.id) : [];
+
+  // createGroup puts each new group at the top, so walking the file backwards leaves the
+  // vault reading in the export's original order.
   let items = 0;
+  const written: string[] = [];
   for (const group of [...doc.groups].reverse()) {
-    await createGroup(
+    const meta = await createGroup(
       {
         name: group.name,
         color: isGroupColor(group.color) ? group.color : 'grey',
@@ -155,7 +158,20 @@ export async function importExport(
       },
       group.items,
     );
+    written.push(meta.id);
     items += group.items.length;
+  }
+
+  if (mode === 'replace') {
+    // Confirm every new group is really on disk before removing anything.
+    const after = await readVault();
+    const landed = new Set(after.index.groups.map((group) => group.id));
+    if (!written.every((id) => landed.has(id))) {
+      throw new Error(
+        'The import could not be confirmed, so your existing vault was left untouched.',
+      );
+    }
+    for (const id of doomed) await hardDeleteGroup(id);
   }
 
   return { groups: doc.groups.length, items, duplicates: 0 };

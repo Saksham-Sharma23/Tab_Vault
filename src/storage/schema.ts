@@ -1,7 +1,30 @@
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** What happens to the real Chrome tabs once a capture has been written. */
 export type SaveAction = 'close' | 'suspend' | 'keep';
+
+/**
+ * How a restored tab is brought back.
+ *
+ *  - `parked`   Tabs open on an extension page holding the real URL, and navigate to it on
+ *               first activation. Costs almost nothing until clicked, and the URL survives a
+ *               browser restart because it lives in the parked page's own history.
+ *  - `discard`  Real URLs in the address bar, discarded from memory once they have committed.
+ *               Never before: discarding a tab whose navigation has not committed leaves it
+ *               blank and unable to load, which is how a restore used to destroy a session.
+ *  - `eager`    Ordinary tabs, loaded immediately.
+ */
+export type RestoreMode = 'parked' | 'discard' | 'eager';
+
+/**
+ * How widely a save looks for an existing copy of a link.
+ *
+ * `vault` is convenient and dangerous in equal measure: it means a tab can be skipped
+ * because a match sits in an unrelated group, which is fine on its own but was catastrophic
+ * when combined with closing the tab anyway. `group` is the default because a link genuinely
+ * belonging to two projects is normal.
+ */
+export type DedupeScope = 'group' | 'vault';
 
 /** Where a group came from. Purely informational, but it drives labels and icons. */
 export type GroupKind = 'session' | 'manual' | 'imported';
@@ -38,6 +61,24 @@ export interface Item {
   tags: string[];
   note?: string;
   source: ItemSource;
+  /**
+   * A 16px icon, inlined as a data URI.
+   *
+   * chrome://<id>/_favicon/ is the primary source and costs nothing, but it returns blank for
+   * any site not in Chrome's own cache — which, for a link saved months ago and never
+   * reopened, is most of them. ~200 bytes each is a fair price for a list that still looks
+   * like something.
+   */
+  favIconDataUri?: string;
+  /**
+   * Which window this tab came from, and where in it.
+   *
+   * Stable only within one capture. Together they let a restore rebuild the arrangement the
+   * user actually had, rather than one flat pile in whatever order the shard happened to be
+   * written.
+   */
+  windowRef?: string;
+  tabIndex?: number;
 }
 
 export interface GroupMeta {
@@ -66,13 +107,15 @@ export interface Settings {
   /** Drop chrome://, about:, edge:// and the extension's own pages. */
   skipInternal: boolean;
   dedupeOnSave: boolean;
+  /** How far a dedupe check looks. See DedupeScope. */
+  dedupeScope: DedupeScope;
   confirmBeforeClose: boolean;
   restoreAsNativeGroup: boolean;
   /**
-   * Open restored tabs discarded. Without this, restoring a 40-tab session recreates
-   * the exact memory spike this extension exists to avoid.
+   * How restored tabs come back. Replaces the old `restoreLazily` boolean, which could only
+   * express "discard immediately" — the setting that produced blank, unloadable tabs.
    */
-  restoreLazily: boolean;
+  restoreMode: RestoreMode;
   theme: ThemePref;
 }
 
@@ -112,9 +155,10 @@ export function defaultSettings(): Settings {
     skipPinned: true,
     skipInternal: true,
     dedupeOnSave: true,
+    dedupeScope: 'group',
     confirmBeforeClose: false,
     restoreAsNativeGroup: true,
-    restoreLazily: true,
+    restoreMode: 'parked',
     theme: 'system',
   };
 }
@@ -209,7 +253,22 @@ function sanitizeItem(raw: unknown): Item | null {
     tags: sanitizeTags(stored.tags),
     ...(typeof stored.note === 'string' && stored.note ? { note: stored.note } : {}),
     source: isItemSource(stored.source) ? stored.source : 'manual',
+    // v2 fields. All optional, so a v1 item migrates by simply not having them.
+    ...(isDataUri(stored.favIconDataUri) && { favIconDataUri: stored.favIconDataUri as string }),
+    ...(typeof stored.windowRef === 'string' &&
+      stored.windowRef && { windowRef: stored.windowRef }),
+    ...(Number.isInteger(stored.tabIndex) && { tabIndex: stored.tabIndex as number }),
   };
+}
+
+/**
+ * Only a data URI is allowed through.
+ *
+ * The icon is rendered as an <img src>, so anything else stored here would be a way to make
+ * the extension's own pages fetch a remote URL — which the whole design exists to avoid.
+ */
+function isDataUri(value: unknown): boolean {
+  return typeof value === 'string' && value.startsWith('data:image/') && value.length < 8192;
 }
 
 function sanitizeGroup(raw: unknown): GroupMeta | null {
@@ -231,10 +290,30 @@ function sanitizeGroup(raw: unknown): GroupMeta | null {
   };
 }
 
+/** The v1 shape of the fields that changed, for migration only. */
+interface LegacySettings {
+  restoreLazily?: unknown;
+}
+
+/**
+ * Carries a v1 `restoreLazily` boolean onto the v2 `restoreMode` enum.
+ *
+ * `true` becomes `parked` rather than `discard`: the user asked for restores that do not cost
+ * memory, and `parked` is the mode that actually delivers that without the blank-tab failure
+ * the old implementation had. Anyone who specifically wants real discard can opt back in.
+ */
+function migrateRestoreMode(stored: Partial<Settings> & LegacySettings): RestoreMode {
+  if (isRestoreMode(stored.restoreMode)) return stored.restoreMode;
+  if (typeof stored.restoreLazily === 'boolean') {
+    return stored.restoreLazily ? 'parked' : 'eager';
+  }
+  return defaultSettings().restoreMode;
+}
+
 function sanitizeSettings(raw: unknown): Settings {
   const base = defaultSettings();
   if (!raw || typeof raw !== 'object') return base;
-  const stored = raw as Partial<Settings>;
+  const stored = raw as Partial<Settings> & LegacySettings;
 
   return {
     defaultSaveAction: isSaveAction(stored.defaultSaveAction)
@@ -243,9 +322,10 @@ function sanitizeSettings(raw: unknown): Settings {
     skipPinned: boolOr(stored.skipPinned, base.skipPinned),
     skipInternal: boolOr(stored.skipInternal, base.skipInternal),
     dedupeOnSave: boolOr(stored.dedupeOnSave, base.dedupeOnSave),
+    dedupeScope: isDedupeScope(stored.dedupeScope) ? stored.dedupeScope : base.dedupeScope,
     confirmBeforeClose: boolOr(stored.confirmBeforeClose, base.confirmBeforeClose),
     restoreAsNativeGroup: boolOr(stored.restoreAsNativeGroup, base.restoreAsNativeGroup),
-    restoreLazily: boolOr(stored.restoreLazily, base.restoreLazily),
+    restoreMode: migrateRestoreMode(stored),
     theme: isThemePref(stored.theme) ? stored.theme : base.theme,
   };
 }
@@ -266,6 +346,14 @@ export function isSaveAction(value: unknown): value is SaveAction {
 
 export function isThemePref(value: unknown): value is ThemePref {
   return value === 'system' || value === 'light' || value === 'dark';
+}
+
+export function isRestoreMode(value: unknown): value is RestoreMode {
+  return value === 'parked' || value === 'discard' || value === 'eager';
+}
+
+export function isDedupeScope(value: unknown): value is DedupeScope {
+  return value === 'group' || value === 'vault';
 }
 
 export function isGroupColor(value: unknown): value is GroupColor {

@@ -11,6 +11,12 @@ interface Props {
 
 const SOURCES: { id: ImportSource; title: string; blurb: string }[] = [
   {
+    id: 'tab-groups',
+    title: 'Your Chrome tab groups',
+    blurb:
+      'One vault group per tab group, keeping the name and colour you gave it. Ungrouped tabs are left alone.',
+  },
+  {
     id: 'bookmarks',
     title: 'Existing bookmarks',
     blurb:
@@ -43,8 +49,7 @@ export function ImportPanel({ onNotify, onDone }: Props) {
   }, []);
 
   useEffect(() => {
-    void preview('bookmarks');
-    void preview('session');
+    for (const source of SOURCES) void preview(source.id);
   }, [preview]);
 
   const run = async (source: ImportSource) => {

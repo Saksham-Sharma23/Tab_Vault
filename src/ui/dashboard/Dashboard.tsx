@@ -15,17 +15,20 @@ import {
   IconImport,
   IconLayers,
   IconPlus,
+  IconRestore,
   IconSearch,
   IconSettings,
   IconTrash,
 } from '../icons';
 import { plural, useThemeSync, useVault } from '../useVault';
+import { clearLastRecovery, readLastRecovery, type RecoveryReport } from '@/storage/recover';
 import { GroupCard } from './GroupCard';
 import { ImportPanel } from './ImportPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { TrashPanel } from './TrashPanel';
+import { ReviewPanel } from './ReviewPanel';
 
-type View = 'groups' | 'trash' | 'settings' | 'import';
+type View = 'groups' | 'review' | 'trash' | 'settings' | 'import';
 
 /** Reads the launch hash the popup and omnibox use to deep-link into a view. */
 function readHash(): { view: View | null; query: string; groupId: string | null } {
@@ -50,6 +53,8 @@ export function Dashboard() {
   const [selectionGroup, setSelectionGroup] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; danger?: boolean } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<GroupMeta | null>(null);
+  const [confirmBulkOpen, setConfirmBulkOpen] = useState(false);
+  const [recovery, setRecovery] = useState<RecoveryReport | null>(null);
 
   const notify = useCallback((message: string, danger?: boolean) => {
     setToast({ message, ...(danger !== undefined && { danger }) });
@@ -68,6 +73,28 @@ export function Dashboard() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  /**
+   * Surface a vault repair, once.
+   *
+   * The reconciler runs in the service worker before any page exists, so it leaves its
+   * report in storage. A repair that recovered links has to be visible — the whole failure
+   * it fixes is links going missing without anyone noticing.
+   */
+  useEffect(() => {
+    let active = true;
+    void readLastRecovery().then((stored) => {
+      if (active && stored) setRecovery(stored.report);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const dismissRecovery = useCallback(() => {
+    setRecovery(null);
+    void clearLastRecovery();
   }, []);
 
   useEffect(() => {
@@ -115,7 +142,21 @@ export function Dashboard() {
   const restore = useCallback(
     (groupId: string, newWindow: boolean) => {
       void sendMessage({ type: 'restore-group', groupId, newWindow }).then((response) => {
-        if (response.type === 'restored') notify(`Reopened ${plural(response.count, 'tab')}.`);
+        if (response.type === 'error') {
+          notify(response.error, true);
+          return;
+        }
+        if (response.type !== 'restored') return;
+
+        // Failures are named, not swallowed. A restore that quietly opens 12 of 40 tabs and
+        // reports "40" is how a user stops trusting the vault.
+        const { opened, failed } = response.report;
+        notify(
+          failed.length > 0
+            ? `Reopened ${opened}. ${plural(failed.length, 'link')} could not be opened — still saved in the vault.`
+            : `Reopened ${plural(opened, 'tab')}.`,
+          failed.length > 0,
+        );
       });
     },
     [notify],
@@ -137,12 +178,38 @@ export function Dashboard() {
     notify(`Moved ${plural(count, 'link')}.`);
   };
 
+  /**
+   * Opens the selection through the batched engine in the service worker.
+   *
+   * This used to send one `open-item` per link, which meant N tabs created active and
+   * unthrottled, and N read-modify-writes against the same shard at once. Selecting a
+   * hundred links and clicking Open was a reliable way to freeze the browser and lose
+   * updates.
+   */
   const bulkOpen = () => {
     if (!selectionGroup) return;
-    const items = (itemsByGroup.get(selectionGroup) ?? []).filter((i) => selected.has(i.id));
-    for (const item of items) openItem(selectionGroup, item);
+    const groupId = selectionGroup;
+    const itemIds = [...selected];
     clearSelection();
+
+    void sendMessage({ type: 'open-items', groupId, itemIds }).then((response) => {
+      if (response.type === 'error') {
+        notify(response.error, true);
+        return;
+      }
+      if (response.type !== 'restored') return;
+      const { opened, failed } = response.report;
+      notify(
+        failed.length > 0
+          ? `Opened ${opened}. ${plural(failed.length, 'link')} could not be opened.`
+          : `Opened ${plural(opened, 'tab')}.`,
+        failed.length > 0,
+      );
+    });
   };
+
+  /** Past this many, opening is enough of a commitment to be worth confirming. */
+  const BULK_OPEN_CONFIRM_AT = 15;
 
   const visibleGroups = launch.groupId
     ? groups.filter((group) => group.id === launch.groupId)
@@ -174,6 +241,9 @@ export function Dashboard() {
           <NavButton active={view === 'groups'} onClick={() => setView('groups')} icon={<IconLayers size={14} />}>
             Groups
             <span className="side-count faint">{groups.length}</span>
+          </NavButton>
+          <NavButton active={view === 'review'} onClick={() => setView('review')} icon={<IconRestore size={14} />}>
+            Review
           </NavButton>
           <NavButton active={view === 'import'} onClick={() => setView('import')} icon={<IconImport size={14} />}>
             Import
@@ -253,6 +323,32 @@ export function Dashboard() {
           </>
         )}
 
+        {view === 'review' && (
+          <ReviewPanel
+            itemsByGroup={itemsByGroup}
+            groupNameFor={(itemId) => {
+              for (const group of groups) {
+                if ((itemsByGroup.get(group.id) ?? []).some((i) => i.id === itemId)) {
+                  return group.name;
+                }
+              }
+              return undefined;
+            }}
+            onOpen={(item) => {
+              const owner = groups.find((group) =>
+                (itemsByGroup.get(group.id) ?? []).some((i) => i.id === item.id),
+              );
+              if (owner) openItem(owner.id, item);
+            }}
+            onDelete={(item) => {
+              const owner = groups.find((group) =>
+                (itemsByGroup.get(group.id) ?? []).some((i) => i.id === item.id),
+              );
+              if (owner) void deleteItems(owner.id, [item.id]);
+            }}
+          />
+        )}
+
         {view === 'import' && <ImportPanel onNotify={notify} onDone={() => setView('groups')} />}
         {view === 'trash' && <TrashPanel onNotify={notify} />}
         {view === 'settings' && (
@@ -268,7 +364,13 @@ export function Dashboard() {
         <div className="bulkbar">
           <strong>{plural(selected.size, 'link')} selected</strong>
           <span className="spacer" />
-          <button type="button" className="btn btn-sm" onClick={bulkOpen}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() =>
+              selected.size > BULK_OPEN_CONFIRM_AT ? setConfirmBulkOpen(true) : bulkOpen()
+            }
+          >
             Open
           </button>
           <select
@@ -296,6 +398,19 @@ export function Dashboard() {
         </div>
       )}
 
+      {confirmBulkOpen && (
+        <ConfirmDialog
+          title={`Open ${plural(selected.size, 'tab')}?`}
+          body="They open unloaded, so they cost very little until you click one."
+          confirmLabel="Open them"
+          onCancel={() => setConfirmBulkOpen(false)}
+          onConfirm={() => {
+            setConfirmBulkOpen(false);
+            bulkOpen();
+          }}
+        />
+      )}
+
       {confirmDelete && (
         <ConfirmDialog
           title={`Move "${confirmDelete.name}" to the trash?`}
@@ -316,7 +431,23 @@ export function Dashboard() {
         />
       )}
 
-      {toast && (
+      {recovery && (
+        <Toast
+          message={
+            recovery.recoveredItems > 0
+              ? `Recovered ${plural(recovery.recoveredItems, 'link')} from ${plural(
+                  recovery.orphanedShards,
+                  'group',
+                )} that had become invisible. They are at the top of your list, locked.`
+              : 'Your vault was repaired: some group counts were out of step and have been corrected.'
+          }
+          // 0 means it stays until dismissed. A silent recovery notice would defeat itself.
+          timeout={0}
+          onDismiss={dismissRecovery}
+        />
+      )}
+
+      {toast && !recovery && (
         <Toast
           message={toast.message}
           {...(toast.danger !== undefined && { danger: toast.danger })}

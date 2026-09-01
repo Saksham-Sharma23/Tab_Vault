@@ -1,5 +1,11 @@
 import { useRef, useState } from 'react';
-import type { SaveAction, Settings, ThemePref } from '@/storage/schema';
+import type {
+  DedupeScope,
+  RestoreMode,
+  SaveAction,
+  Settings,
+  ThemePref,
+} from '@/storage/schema';
 import {
   exportFilename,
   exportVault,
@@ -33,7 +39,9 @@ export function SettingsPanel({ settings, onChange, onNotify }: Props) {
       anchor.href = url;
       anchor.download = exportFilename();
       anchor.click();
-      URL.revokeObjectURL(url);
+      // Revoking immediately races the download, which can silently produce an empty file
+      // for a large vault. The object is small; let it outlive the click.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
       onNotify(`Exported ${doc.groups.length} groups.`);
     } finally {
       setBusy(false);
@@ -95,18 +103,42 @@ export function SettingsPanel({ settings, onChange, onNotify }: Props) {
       <Toggle
         checked={settings.dedupeOnSave}
         onChange={(dedupeOnSave) => onChange({ dedupeOnSave })}
-        label="Skip links already in the vault"
+        label="Skip links I already have"
         hint="Campaign parameters are ignored when comparing, so the same article from two places counts once."
       />
 
+      {settings.dedupeOnSave && (
+        <Field
+          label="Where to look for duplicates"
+          hint="Checking the whole vault means a link filed under one project is skipped when you save another. Tabs are never closed unless their link is confirmed saved, whichever you pick."
+        >
+          <select
+            className="input"
+            value={settings.dedupeScope}
+            onChange={(e) => onChange({ dedupeScope: e.target.value as DedupeScope })}
+          >
+            <option value="group">Only the group I am saving into</option>
+            <option value="vault">Anywhere in the vault</option>
+          </select>
+        </Field>
+      )}
+
       <h2 className="panel-h">Restoring</h2>
 
-      <Toggle
-        checked={settings.restoreLazily}
-        onChange={(restoreLazily) => onChange({ restoreLazily })}
-        label="Open restored tabs unloaded"
-        hint="Strongly recommended. Without it, restoring a 40-tab group recreates the exact memory spike you saved to avoid."
-      />
+      <Field
+        label="How restored tabs come back"
+        hint="Parked is the default and the safest: tabs cost almost nothing until you open them, and they survive a browser restart."
+      >
+        <select
+          className="input"
+          value={settings.restoreMode}
+          onChange={(e) => onChange({ restoreMode: e.target.value as RestoreMode })}
+        >
+          <option value="parked">Parked — near-zero memory, loads on click</option>
+          <option value="discard">Unloaded — real address, freed once loaded</option>
+          <option value="eager">Load everything immediately</option>
+        </select>
+      </Field>
       <Toggle
         checked={settings.restoreAsNativeGroup}
         onChange={(restoreAsNativeGroup) => onChange({ restoreAsNativeGroup })}

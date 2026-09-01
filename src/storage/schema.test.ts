@@ -30,7 +30,34 @@ describe('migrateIndex', () => {
     expect(next.groups[0]?.locked).toBe(false);
     // A stored preference survives; the rest fall back to defaults.
     expect(next.settings.theme).toBe('dark');
-    expect(next.settings.restoreLazily).toBe(true);
+    expect(next.settings.restoreMode).toBe('parked');
+  });
+
+  /**
+   * v1 stored `restoreLazily: boolean`; v2 stores `restoreMode`. The preference has to carry
+   * across, because silently resetting it would put a user who asked for cheap restores back
+   * onto the mode that spikes their memory.
+   */
+  it('carries a v1 restoreLazily preference onto restoreMode', () => {
+    expect(migrateIndex({ settings: { restoreLazily: true } }).settings.restoreMode).toBe(
+      'parked',
+    );
+    expect(migrateIndex({ settings: { restoreLazily: false } }).settings.restoreMode).toBe(
+      'eager',
+    );
+  });
+
+  it('prefers an explicit restoreMode over the legacy boolean', () => {
+    const next = migrateIndex({
+      settings: { restoreLazily: true, restoreMode: 'discard' },
+    });
+    expect(next.settings.restoreMode).toBe('discard');
+  });
+
+  it('defaults dedupe scope to the target group, not the whole vault', () => {
+    // Vault-wide dedupe combined with closing tabs is what closed tabs that were never
+    // saved; the narrow scope is the safe default.
+    expect(migrateIndex({}).settings.dedupeScope).toBe('group');
   });
 
   it('drops groups with no id, since their shard could never be found', () => {

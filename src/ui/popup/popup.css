@@ -114,6 +114,15 @@ body {
   font-size: 12px;
 }
 
+.pop-notice {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+}
+
 /* --- recent groups --- */
 
 .pop-recent {
@@ -207,4 +216,14 @@ body {
   border-top: 1px solid var(--border);
   padding-top: 8px;
   margin-top: -2px;
+}
+
+/*
+ * Tabs left open because their link could not be confirmed saved. Deliberately styled as a
+ * warning rather than muted detail: the promise of the tool is that a closed tab is a saved
+ * tab, so the exception has to be impossible to skim past.
+ */
+.pop-kept {
+  color: var(--warn, #b45309);
+  font-weight: 500;
 }

@@ -11,15 +11,33 @@ import { buildDocs, searchItems, type SearchDoc } from '@/search/query';
  */
 let docsCache: SearchDoc[] | null = null;
 
+/**
+ * The load currently in flight, if any.
+ *
+ * `onInputChanged` fires on every keystroke. Without this, typing "react" right after a
+ * storage change started five concurrent full-vault reads, each deserializing every shard.
+ */
+let inFlight: Promise<SearchDoc[]> | null = null;
+
 export function invalidateSearchCache(): void {
   docsCache = null;
+  inFlight = null;
 }
 
 async function docs(): Promise<SearchDoc[]> {
   if (docsCache) return docsCache;
-  const vault = await readVault();
-  docsCache = buildDocs(vault.index.groups, vault.itemsByGroup);
-  return docsCache;
+  if (inFlight) return inFlight;
+
+  inFlight = (async () => {
+    const vault = await readVault();
+    const built = buildDocs(vault.index.groups, vault.itemsByGroup);
+    docsCache = built;
+    return built;
+  })().finally(() => {
+    inFlight = null;
+  });
+
+  return inFlight;
 }
 
 function escapeXml(value: string): string {

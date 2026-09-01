@@ -61,7 +61,26 @@ npm run build
 Then in Chrome: **chrome://extensions** → enable **Developer mode** → **Load unpacked** →
 choose the `dist/` folder.
 
-For development with hot reload, `npm run dev` and load `dist/` the same way.
+### Working on it
+
+```bash
+npm run watch
+```
+
+Rebuilds `dist/` every time you save, and typechecks in parallel. Leave it running and reload
+the extension at **chrome://extensions** to pick up a build — the reload is the only manual
+step.
+
+Type errors are printed but never block the rebuild: a half-finished edit is briefly invalid
+by definition, and refusing to rebuild would leave you reloading a stale extension wondering
+why nothing changed. The banner says `checking types…` until the check lands, so it never
+claims a build is clean before it knows.
+
+| Script | Use it when |
+|---|---|
+| `npm run watch` | Working on the extension and loading it in Chrome |
+| `npm run dev` | Iterating on UI in isolation — Vite's dev server with HMR. Serves from memory, so it does **not** keep `dist/` current |
+| `npm run build` | A one-off production build (typecheck + bundle) |
 
 ## How to use it
 
